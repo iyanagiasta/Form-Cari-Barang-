@@ -489,7 +489,7 @@
   var BATAS_HASIL = 30;
   var BATAS_ULANG_UNIT = 5;      // harus sama dengan Code.gs: selisih >= angka ini DAN >= 10% stok -> hitung ulang
   var BATAS_ULANG_PERSEN = 0.1;
-  var VERSI = 'v2026.10.24-opname';   // ubah setiap kali Anda menempel versi baru, supaya mudah dicek di HP
+  var VERSI = 'v2026.11.28-stok0';   // ubah setiap kali Anda menempel versi baru, supaya mudah dicek di HP
   var UKURAN_MAKS = 1000;   // foto upload: sisi terpanjang (piksel)
   var TARGET_KB   = 120;    // foto upload: target ukuran file (KB)
   /* ===================================================== */
@@ -605,6 +605,50 @@
     var s = el('span');
     s.innerHTML = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.8"/><path d="M21 16l-5-5-8 9"/></svg>';
     return s.firstChild;
+  }
+
+  // Urungkan banyak hitungan sekaligus (dipakai setelah "Tandai stok 0 sudah dihitung"). Aturannya sama dengan opUrungkan.
+  function opUrungkanBanyak(kodes) {
+    var sesi = opData.sesi.id, set = {};
+    kodes.forEach(function (k) { set[kunciKode(k)] = k; });
+    var dibuang = {};
+    if (!sinkronJalan) {
+      antrean = antrean.filter(function (a) {
+        var k = kunciKode(a.item.kode);
+        if (a.sesi === sesi && a.oleh === namaAdmin && set[k] && !a.item.ulang && a.item.status !== 'hapus') { dibuang[k] = 1; return false; }
+        return true;
+      });
+    }
+    Object.keys(set).forEach(function (k) {
+      if (!dibuang[k]) { antrean.push({ sesi: sesi, item: { kode: set[k], status: 'hapus' }, oleh: namaAdmin, t: Date.now() }); }
+    });
+    opTampil.catatan = null;
+    simpanAntrean();
+    opPerbaruiSinkron();
+    sinkron();
+    opRender();
+  }
+
+  // Stok sistem tepat 0 (kosong/tidak terbaca BUKAN dianggap 0, supaya tidak salah tandai)
+  function stokNol(it) {
+    return String(it.stok === undefined || it.stok === null ? '' : it.stok).trim() !== '' && angka(it.stok) === 0;
+  }
+
+  // Tandai sekaligus: barang stok sistem 0 dianggap sudah dihitung dengan jumlah fisik 0 (selisih 0, stok tidak berubah)
+  function opTandaiNol(daftar) {
+    var sesi = opData.sesi.id, set = {}, kodes = [];
+    daftar.forEach(function (it) { if (it.kode) { set[kunciKode(it.kode)] = 1; } });
+    antrean = antrean.filter(function (a) { return !(a.sesi === sesi && a.oleh === namaAdmin && !a.item.ulang && set[kunciKode(a.item.kode)]); });
+    daftar.forEach(function (it) {
+      if (!it.kode) { return; }
+      antrean.push({ sesi: sesi, item: { kode: it.kode, nama: it.nama, rak: it.rak, jumlah: 0, status: 'dihitung', catatan: '', ulang: false }, oleh: namaAdmin, t: Date.now() });
+      kodes.push(it.kode);
+    });
+    simpanAntrean();
+    opTampil.catatan = { teks: 'Tersimpan: ' + kodes.length + ' barang stok 0 ditandai sudah dihitung (jumlah fisik 0).', kodes: kodes, sampai: Date.now() + 60000 };
+    opPerbaruiSinkron();
+    sinkron();
+    opRender();
   }
 
   function ikonPin() {
@@ -2298,6 +2342,7 @@
     if (!c || Date.now() > c.sampai) { return null; }
     var anak = [el('span', { text: c.teks })];
     if (c.kode) { anak.push(el('button', { type: 'button', text: 'Urungkan', onclick: function () { opUrungkan(c.kode); } })); }
+    if (c.kodes && c.kodes.length) { anak.push(el('button', { type: 'button', text: 'Urungkan semua', onclick: function () { opUrungkanBanyak(c.kodes); } })); }
     var e = el('div', { class: 'sukses op-catatan', id: 'opCatatan', role: 'status', 'data-sampai': String(c.sampai) }, anak);
     setTimeout(function () {
       var x = $('opCatatan');
@@ -2474,6 +2519,8 @@
   function opGambarBelum() {
     var s = opData.sesi, st = opTampil;
     var box = opAwal('Belum dihitung', { teks: s.nama, aksi: function () { opTampil = { nama: 'sesi', q: '' }; opRender(); } });
+    var catBelum = opCatatanEl();
+    if (catBelum) { box.appendChild(catBelum); }
     var peta = hasilPeta();
     var semuaBelum = lingkup().filter(function (it) { var r = peta[kunciKode(it.kode)]; return !sudahHitung(r); });
     box.appendChild(opBarSinkron());
@@ -2491,25 +2538,33 @@
     if (sel.value !== (st.rakF || '')) { sel.value = ''; st.rakF = ''; }
     var q = el('input', { type: 'search', placeholder: 'Cari di barang yang belum dihitung…', 'aria-label': 'Cari di barang yang belum dihitung', autocomplete: 'off', autocapitalize: 'none' });
     q.value = st.q || '';
-    var nol = el('input', { type: 'checkbox', id: 'belumNol' });
-    nol.checked = !!st.sembunyiNol;
+    if (st.sembunyiNol && !st.stokF) { st.stokF = 'sembunyi'; }   // pengaturan lama (kotak centang) dipindahkan ke pilihan baru
+    var nNol = semuaBelum.filter(stokNol).length;
+    var nol = el('select', { id: 'belumNol', 'aria-label': 'Saring berdasarkan stok sistem' }, [
+      el('option', { value: '', text: 'Semua stok (' + semuaBelum.length + ')' }),
+      el('option', { value: 'nol', text: 'Hanya stok 0 (' + nNol + ')' }),
+      el('option', { value: 'sembunyi', text: 'Sembunyikan stok 0' })
+    ]);
+    nol.value = st.stokF || '';
+    if (nol.value !== (st.stokF || '')) { nol.value = ''; st.stokF = ''; }
     box.appendChild(el('div', { class: 'op-cari' }, [el('div', { class: 'kotak-input' }, [q])]));
     box.appendChild(el('div', { class: 'field', style: 'margin-top:8px' }, [sel]));
-    box.appendChild(el('label', { class: 'meta', style: 'display:flex;gap:8px;align-items:center;margin:8px 0' }, [nol, 'Sembunyikan barang yang stok sistemnya 0']));
+    box.appendChild(el('div', { class: 'field', style: 'margin-top:8px' }, [nol]));
     var nBuf = semuaBelum.filter(function (it) { return it.buf > 0; }).length;
     var bufCb = el('input', { type: 'checkbox', id: 'belumBuf' });
     bufCb.checked = !!st.bufOnly && nBuf > 0;
     if (nBuf > 0) { box.appendChild(el('label', { class: 'meta', style: 'display:flex;gap:8px;align-items:center;margin:8px 0;font-weight:700' }, [bufCb, 'Hanya barang buffer paket (' + nBuf + ')'])); }
-    var info = el('p', { class: 'meta', role: 'status', 'aria-live': 'polite' }), isi = el('div');
-    box.appendChild(info); box.appendChild(isi);
+    var info = el('p', { class: 'meta', role: 'status', 'aria-live': 'polite' }), isi = el('div'), aksiNol = el('div');
+    box.appendChild(info); box.appendChild(aksiNol); box.appendChild(isi);
     var batas = st.batas || 150;   // tersimpan di opTampil agar tidak kembali ke 150 saat layar disegarkan otomatis
     function gambar() {
       st.batas = batas;
-      st.q = q.value; st.rakF = sel.value; st.sembunyiNol = nol.checked; st.bufOnly = bufCb.checked;
+      st.q = q.value; st.rakF = sel.value; st.stokF = nol.value; st.sembunyiNol = false; st.bufOnly = bufCb.checked;
       var tok = String(q.value || '').split(/\s+/).map(norm).filter(Boolean);
       var daftar = semuaBelum.filter(function (it) {
         if (st.rakF) { var ada = !!String(it.rak || '').trim(), k = ada ? kunciRakOp(it.rak) : '__tanpa_rak__'; if (k !== st.rakF) { return false; } }
-        if (st.sembunyiNol && !(stokSistem(it, null) > 0)) { return false; }
+        if (st.stokF === 'sembunyi' && !(stokSistem(it, null) > 0)) { return false; }
+        if (st.stokF === 'nol' && !stokNol(it)) { return false; }
         if (st.bufOnly && !(it.buf > 0)) { return false; }
         if (!tok.length) { return true; }
         var hay = norm(it.nama + ' ' + it.kode + ' ' + (it.rak || ''));
@@ -2517,6 +2572,16 @@
       }).sort(urutLetak);
       opKonteks = daftar;
       isi.innerHTML = '';
+      aksiNol.innerHTML = '';
+      var dapatTandai = daftar.filter(function (it) { return !!it.kode; });
+      if (st.stokF === 'nol' && dapatTandai.length && s.status === 'Berjalan') {
+        var lingkupTeks = (st.rakF && rakMap[st.rakF] ? rakMap[st.rakF].nama : 'seluruh gudang') + (tok.length ? ', kata cari "' + q.value.trim() + '"' : '') + (st.bufOnly ? ', hanya buffer paket' : '');
+        aksiNol.appendChild(el('button', { type: 'button', class: 'btn-rak', text: 'Tandai ' + dapatTandai.length + ' barang stok 0 sudah dihitung', onclick: function () {
+          if (!window.confirm('Tandai ' + dapatTandai.length + ' barang (' + lingkupTeks + ') sebagai SUDAH DIHITUNG dengan jumlah fisik 0?\n\nPastikan rak-rak ini memang kosong untuk barang tersebut. Kalau ada barangnya di rak, jangan ditandai massal; hitung satu per satu.\n\nHitungan langsung dikirim ke Gudang. Stok tidak berubah karena stok sistemnya sudah 0.')) { return; }
+          opTandaiNol(dapatTandai);
+        } }));
+        aksiNol.appendChild(el('p', { class: 'meta', text: 'Daftar di bawah hanya barang yang stok sistemnya tepat 0 dan belum dihitung. Tombol di atas menandai semuanya sekaligus sesuai rak dan kata cari yang aktif.' }));
+      }
       info.textContent = daftar.length + ' dari ' + semuaBelum.length + ' barang belum dihitung' + (daftar.length > batas ? ' (menampilkan ' + batas + ' pertama, saring lebih sempit atau tampilkan lebih banyak)' : '') + '.';
       if (!daftar.length) { isi.appendChild(el('p', { class: 'meta', text: 'Tidak ada barang yang cocok dengan saringan ini.' })); return; }
       var kel = {}, urut = [];
@@ -2534,7 +2599,7 @@
     }
     q.addEventListener('input', function () { batas = 150; gambar(); });
     sel.addEventListener('change', function () { batas = 150; gambar(); });
-    nol.addEventListener('change', function () { batas = 150; gambar(); });
+    nol.addEventListener('change', function () { batas = 150; gambar(); });   // pilihan stok: Semua / Hanya stok 0 / Sembunyikan stok 0
     bufCb.addEventListener('change', function () { batas = 150; gambar(); });
     gambar();
   }
