@@ -409,13 +409,15 @@
   #lightbox p { color: #fff; margin: 0; font-size: .9rem; }
   #lightbox button { position: absolute; top: 12px; right: 12px; border: 0; border-radius: 999px; width: 44px; height: 44px; font-size: 1.4rem; background: #fff; color: #000; }
 </style>
+<link rel="stylesheet" href="cari-baru.css?v=237">
+<script src="cari-baru.js?v=237"></script>
 </head>
 <body>
 <script>
 (function(){
   var h=document.documentElement,K='sctk_tema';
-  function baca(){try{return localStorage.getItem(K)==='terang'?'terang':'gelap';}catch(e){return 'gelap';}}
-  function pasang(t){h.setAttribute('data-tema',t);var b=document.getElementById('temaBtn');if(b){b.innerHTML=t==='terang'?'&#127769;':'&#9728;';}}
+  function baca(){try{var t=localStorage.getItem(K);if(window.CBR&&CBR.baru){return t==='gelap'?'gelap':'terang';}return t==='terang'?'terang':'gelap';}catch(e){return window.CBR&&CBR.baru?'terang':'gelap';}}
+  function pasang(t){h.setAttribute('data-tema',t);var b=document.getElementById('temaBtn');if(b){b.innerHTML=window.CBR&&CBR.baru?CBR.ikonTema(t==='gelap'):t==='terang'?'&#127769;':'&#9728;';}}
   pasang(baca());
   document.addEventListener('DOMContentLoaded',function(){var b=document.getElementById('temaBtn');pasang(baca());if(b){b.onclick=function(){var t=h.getAttribute('data-tema')==='terang'?'gelap':'terang';try{localStorage.setItem(K,t);}catch(e){}pasang(t);};}});
 })();
@@ -494,7 +496,7 @@
   var BATAS_HASIL = 30;
   var BATAS_ULANG_UNIT = 5;      // harus sama dengan Code.gs: selisih >= angka ini DAN >= 10% stok -> hitung ulang
   var BATAS_ULANG_PERSEN = 0.1;
-  var VERSI = 'v2026.12.25-T236';   // ubah setiap kali Anda menempel versi baru, supaya mudah dicek di HP
+  var VERSI = 'v2026.12.25-T237';   // ubah setiap kali Anda menempel versi baru, supaya mudah dicek di HP
   var UKURAN_MAKS = 1000;   // foto upload: sisi terpanjang (piksel)
   var TARGET_KB   = 120;    // foto upload: target ukuran file (KB)
   /* ===================================================== */
@@ -967,6 +969,42 @@
     return el('div', { class: 'chip' }, [el('small', { text: label }), el('b', { text: nilai })]);
   }
 
+  // Peringatan data dan tombol khusus admin untuk satu barang: [peringatan, tombol] (dipakai tampilan lama dan baru)
+  function bagianAdmin(it) {
+    var adminAksi = null;
+    var peringatan = null;
+    if (modeAdmin()) {
+      var tombol = [];
+      if (it.kode) {
+        tombol.push(el('button', { type: 'button', class: 'btn-rak',
+          text: (it.fotoBarang ? 'Ganti' : 'Tambah') + ' foto barang',
+          onclick: function () { pilihFoto(it, 'barang'); } }));
+        tombol.push(el('button', { type: 'button', class: 'btn-rak', text: 'Foto barang dari kamera',
+          onclick: function () { pilihFoto(it, 'barang', true); } }));
+      } else {
+        tombol.push(el('span', { class: 'meta', text: 'Isi kolom KODE di sheet agar bisa upload foto barang.' }));
+      }
+      if (it.kode) {
+        tombol.push(el('button', { type: 'button', class: 'btn-rak',
+          text: (it.fotoLokasi ? 'Ganti' : 'Tambah') + ' foto rak barang ini',
+          onclick: function () { pilihFoto(it, 'lokasi'); } }));
+        tombol.push(el('button', { type: 'button', class: 'btn-rak', text: 'Foto rak dari kamera',
+          onclick: function () { pilihFoto(it, 'lokasi', true); } }));
+        tombol.push(el('button', { type: 'button', class: 'btn-rak', text: 'Edit info barang', onclick: function () { formEdit(it); } }));
+        tombol.push(el('button', { type: 'button', class: 'btn-rak', text: 'Pindahkan barang', onclick: function () { formPindah(it); } }));
+      }
+      adminAksi = el('div', { class: 'admin-aksi' }, tombol);
+      var mm = masalahItem(it);
+      if (mm.length) {
+        peringatan = el('div', { class: 'peringatan-data', role: 'alert' }, [
+          el('b', { text: 'Perlu diperiksa' }),
+          el('ul', {}, mm.map(function (x) { return el('li', { text: x.teks }); }))
+        ]);
+      }
+    }
+    return [peringatan, adminAksi];
+  }
+
   function kartuBarang(it) {
     var chips = [];
     if (it.rak) { chips.push(chip('Rak', bersihAwalan(it.rak, 'rak'))); }
@@ -1010,39 +1048,8 @@
       })
     ]) : null;
 
-    var adminAksi = null;
-    var peringatan = null;
-    if (modeAdmin()) {
-      var tombol = [];
-      if (it.kode) {
-        tombol.push(el('button', { type: 'button', class: 'btn-rak',
-          text: (it.fotoBarang ? 'Ganti' : 'Tambah') + ' foto barang',
-          onclick: function () { pilihFoto(it, 'barang'); } }));
-        tombol.push(el('button', { type: 'button', class: 'btn-rak', text: 'Foto barang dari kamera',
-          onclick: function () { pilihFoto(it, 'barang', true); } }));
-      } else {
-        tombol.push(el('span', { class: 'meta', text: 'Isi kolom KODE di sheet agar bisa upload foto barang.' }));
-      }
-      if (it.kode) {
-        tombol.push(el('button', { type: 'button', class: 'btn-rak',
-          text: (it.fotoLokasi ? 'Ganti' : 'Tambah') + ' foto rak barang ini',
-          onclick: function () { pilihFoto(it, 'lokasi'); } }));
-        tombol.push(el('button', { type: 'button', class: 'btn-rak', text: 'Foto rak dari kamera',
-          onclick: function () { pilihFoto(it, 'lokasi', true); } }));
-        tombol.push(el('button', { type: 'button', class: 'btn-rak', text: 'Edit info barang', onclick: function () { formEdit(it); } }));
-        tombol.push(el('button', { type: 'button', class: 'btn-rak', text: 'Pindahkan barang', onclick: function () { formPindah(it); } }));
-      }
-      adminAksi = el('div', { class: 'admin-aksi' }, tombol);
-      var mm = masalahItem(it);
-      if (mm.length) {
-        peringatan = el('div', { class: 'peringatan-data', role: 'alert' }, [
-          el('b', { text: 'Perlu diperiksa' }),
-          el('ul', {}, mm.map(function (x) { return el('li', { text: x.teks }); }))
-        ]);
-      }
-    }
-
-    return el('article', { class: 'kartu' }, [isi, fotoBaris, aksi, peringatan, adminAksi]);
+    var ba = bagianAdmin(it);
+    return el('article', { class: 'kartu' }, [isi, fotoBaris, aksi, ba[0], ba[1]]);
   }
 
   function tampilHasil(q, semuaHasil) {
@@ -1241,7 +1248,7 @@
     $('bagian').textContent = NAMA_BAGIAN;
     $('judul').textContent = JUDUL;
     $('tagline').textContent = TAGLINE;
-    document.title = JUDUL + ' | ' + NAMA_PERUSAHAAN;
+    document.title = (window.CBR && CBR.baru ? 'Cari Barang' : JUDUL) + ' | ' + NAMA_PERUSAHAAN;
     $('versi').textContent = 'Versi ' + VERSI;
     pasangLogo();
     pasangTicker();
@@ -1256,6 +1263,7 @@
 
   function tampilMasalah() {
     terakhir = { jenis: 'masalah' };
+    document.documentElement.setAttribute('data-layar', 'masalah');
     var box = $('hasil');
     box.innerHTML = '';
     $('rakNav').open = false;
@@ -2260,6 +2268,7 @@
 
   function opAwal(judul, kembali) {
     terakhir = { jenis: 'opname' };
+    document.documentElement.setAttribute('data-layar', 'opname');
     var box = $('hasil');
     box.innerHTML = '';
     $('rakNav').open = false;
@@ -3711,7 +3720,7 @@
       keluarDenganCek();
     } else { masukAdmin(); }
   });
-  $('q').addEventListener('input', tampilSaran);
+  $('q').addEventListener('input', function () { if (!(window.CBR && CBR.baru)) { tampilSaran(); } });
   $('q').addEventListener('input', perbaruiHapusQ);
   $('hapusQ').addEventListener('mousedown', function (e) { e.preventDefault(); });
   $('hapusQ').addEventListener('click', function () {
@@ -3720,7 +3729,7 @@
     perbaruiHapusQ();
     $('q').focus();
   });
-  $('q').addEventListener('focus', function () { if (norm($('q').value)) { tampilSaran(); } });
+  $('q').addEventListener('focus', function () { if (norm($('q').value) && !(window.CBR && CBR.baru)) { tampilSaran(); } });
   $('q').addEventListener('keydown', function (e) {
     var buka = !$('saran').hidden;
     if (e.key === 'ArrowDown') {
@@ -3792,6 +3801,20 @@
   setInterval(segarkanProgres, 12000);
   setInterval(function () { var u = $('opUmur'); if (u) { u.textContent = umurTeks(); } }, 5000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { segarkanProgres(); } });
+  // T237: tampilan baru mengganti cara menggambar halaman cari; bila gagal dipasang, tampilan lama tetap jalan
+  if (window.CBR && CBR.baru) { try {
+    var X = CBR.pasang({
+      $: $, el: el, norm: norm, bersihAwalan: bersihAwalan, cari: cari, cariKira: cariKira, sorot: sorot, kunciItem: kunciItem, angka: angka, fmtAngka: fmtAngka, setInfo: setInfo, fotoEl: fotoEl, bagianAdmin: bagianAdmin, perbaruiHapusQ: perbaruiHapusQ,
+      get semua() { return semua; }, get terakhir() { return terakhir; }, set terakhir(v) { terakhir = v; }
+    });
+    beranda = X.beranda; tampilHasil = X.tampilHasil; tampilSatu = X.tampilSatu; tampilRak = X.tampilRak; tampilSaran = X.tampilSaran; bangunRakNav = X.bangunRakNav;
+    var segarLama = segarkanTampilan;
+    segarkanTampilan = function () { if (terakhir.jenis === 'opname' || terakhir.jenis === 'masalah') { segarLama(); } else { X.segarkan(); } };
+    $('q').addEventListener('input', function () { tampilSaran(); });
+    $('hapusQ').addEventListener('click', function () { beranda(); });
+    beranda();
+  } catch (galatBaru) { if (window.console) { console.error(galatBaru); } location.replace(location.pathname + '?tampilan=lama'); return; }
+  } else if (window.CBR) { CBR.tombolBaru(); }
   terapkanMerek();
   pasangTombolAdmin();
   muat();
