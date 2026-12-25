@@ -410,7 +410,9 @@
   #lightbox button { position: absolute; top: 12px; right: 12px; border: 0; border-radius: 999px; width: 44px; height: 44px; font-size: 1.4rem; background: #fff; color: #000; }
 </style>
 <link rel="stylesheet" href="cari-baru.css?v=237">
+<link rel="stylesheet" href="opname-baru.css?v=239">
 <script src="cari-baru.js?v=237"></script>
+<script src="opname-baru.js?v=239"></script>
 </head>
 <body>
 <script>
@@ -496,7 +498,7 @@
   var BATAS_HASIL = 30;
   var BATAS_ULANG_UNIT = 5;      // harus sama dengan Code.gs: selisih >= angka ini DAN >= 10% stok -> hitung ulang
   var BATAS_ULANG_PERSEN = 0.1;
-  var VERSI = 'v2026.12.25-T237';   // ubah setiap kali Anda menempel versi baru, supaya mudah dicek di HP
+  var VERSI = 'v2026.12.25-T239';   // ubah setiap kali Anda menempel versi baru, supaya mudah dicek di HP
   var UKURAN_MAKS = 1000;   // foto upload: sisi terpanjang (piksel)
   var TARGET_KB   = 120;    // foto upload: target ukuran file (KB)
   /* ===================================================== */
@@ -2099,7 +2101,7 @@
 
   function statusOp(it, r) {
     if (!r || r.status === 'Temuan') { return { kelas: 'belum', teks: 'Belum dihitung · stok ' + (it.stok || '0') }; }
-    var tunggu = r.menunggu ? ' ⏳' : '';
+    var tunggu = r.menunggu ? ' · akan dikirim' : '';
     if (r.status === 'Belum diketahui') { return { kelas: 'tak-tahu', teks: 'Belum diketahui' + tunggu + (r.catatan ? ' · ' + r.catatan : '') }; }
     if (r.status === 'Tidak ditemukan') { return { kelas: 'selisih', teks: 'Stok habis (0) · sistem ' + (it.stok || '0') + tunggu }; }
     var st = stokSistem(it, r), j = efektif(r), sel = bulat3(j - st);
@@ -2163,8 +2165,8 @@
   function opBarSinkron() {
     var L = antreanSaya(), n = L.length, tahan = L.filter(function (a) { return !siapKirim(a); }).length, g = belumMasukGudang(), offline = navigator.onLine === false;
     var teks = !n ? (g ? 'Tersimpan, tetapi ' + g + ' hitungan BELUM masuk ke stok Gudang' + (gudangGagal ? ' (' + gudangGagal + ')' : '') : '✓ Semua hitungan sudah masuk ke stok')
-      : tahan === n && !offline ? '⏳ ' + n + ' hitungan dikirim sebentar lagi (masih bisa diurungkan)'
-      : '⏳ ' + n + ' hitungan menunggu dikirim' + (offline ? ' (tidak ada sinyal, aman di HP ini)' : '') + (sinkronGagal ? ' · ' + sinkronGagal : '');
+      : tahan === n && !offline ? n + ' hitungan dikirim sebentar lagi (masih bisa diurungkan)'
+      : n + ' hitungan menunggu dikirim' + (offline ? ' (tidak ada sinyal, aman di HP ini)' : '') + (sinkronGagal ? ' · ' + sinkronGagal : '');
     var anak = [el('span', { text: teks })];
     if (n) { anak.push(el('button', { type: 'button', text: 'Kirim sekarang', onclick: function () { sinkron(true); } })); }
     else if (g) { anak.push(el('button', { type: 'button', text: 'Kirim ulang ke Gudang', onclick: kirimUlangGudang })); }
@@ -2294,6 +2296,7 @@
     opSig = sig;
   }
 
+  var opBaru = null;   // T238: penggambar tampilan baru (opname-baru.js), null di tampilan lama
   function opRenderIsi() {
     var n = opTampil.nama;
     if (n === 'daftar') { opGambarDaftar(opCache.daftar || []); return; }
@@ -2306,6 +2309,7 @@
     else if (n === 'belum') { opGambarBelum(); }
     else if (n === 'tinjau') { opGambarTinjau(); }
     else if (n === 'tugas') { opGambarTugas(); }
+    else if (n === 'cocok' && opBaru) { opBaru.cocok(); }
   }
 
   function opDaftar() {
@@ -2673,7 +2677,7 @@
     daftar.forEach(function (r) {
       blok.appendChild(el('div', { class: 'baris op-baris' }, [
         el('span', { class: 'nama' }, [r.nama, el('small', { class: 'op-sub', text: (r.rak ? 'Lokasi: ' + r.rak + ' · ' : '') + 'oleh ' + (r.oleh || '-') + (r.catatan ? ' · ' + r.catatan : '') })]),
-        el('span', { class: 'ket', text: fmtAngka(r.jumlah) + (r.menunggu ? ' ⏳' : '') })
+        el('span', { class: 'ket', text: fmtAngka(r.jumlah) + (r.menunggu ? ' · akan dikirim' : '') })
       ]));
     });
     box.appendChild(blok);
@@ -3266,6 +3270,7 @@
       }
       opTampil.catatan = { teks: 'Tersimpan: ' + it.nama + ' = ' + (status === 'tidak_ada' ? 'stok habis' : status === 'belum_tahu' ? 'belum diketahui' : fmtAngka(j)), kode: barangBaru && !modeUlang ? it.kode : null, sampai: Date.now() + TAHAN - 200 };
       opRender();
+      if (opBaru && !modeUlang && opBaru.sesudahSimpan(asal)) { return; }   // rak baru saja penuh: tampilkan segelnya dulu
       if (nx) { bukaHitung(nx, konteks, asal); }
       else if (asal === 'rak') {   // dari daftar rak: gulir ke barang berikutnya yang belum dihitung
         var tn = barangBerikut(it, konteks);
@@ -3305,6 +3310,7 @@
     tampilSelisih();
     inp.focus();
     inp.select();
+    if (opBaru) { opBaru.hias(it, konteks, asal); }
   }
 
   function formTemuan() {
@@ -3812,6 +3818,17 @@
     segarkanTampilan = function () { if (terakhir.jenis === 'opname' || terakhir.jenis === 'masalah') { segarLama(); } else { X.segarkan(); } };
     $('q').addEventListener('input', function () { tampilSaran(); });
     $('hapusQ').addEventListener('click', function () { beranda(); });
+    if (window.OPB) {
+      opBaru = OPB.pasang({
+        $: $, el: el, norm: norm, bersihAwalan: bersihAwalan, cari: cari, cariKira: cariKira, angka: angka, fmtAngka: fmtAngka, bulat3: bulat3, kunciKode: kunciKode, setInfo: setInfo, waktuLokal: waktuLokal,
+        ribu: function (n) { return String(n).replace(/\B(?=(\d{3})+$)/g, '.'); },
+        modeAdmin: modeAdmin, lingkup: lingkup, rakBerlingkup: rakBerlingkup, progres: progres, hasilPeta: hasilPeta, sudahHitung: sudahHitung, efektif: efektif, stokSistem: stokSistem, butuhUlang: butuhUlang, urutLetak: urutLetak, statusSesiTeks: statusSesiTeks, umurTeks: umurTeks,
+        opAwal: opAwal, opRender: opRender, opDaftar: opDaftar, opMuat: opMuat, opBarSinkron: opBarSinkron, opCatatanEl: opCatatanEl, barisOp: barisOp, kelompokTingkat: kelompokTingkat, bukaHitung: bukaHitung, mulaiScan: mulaiScan, formTemuan: formTemuan, opTutup: opTutup, opTerapkan: opTerapkan, opUnduh: opUnduh, opHapusSesi: opHapusSesi, postOp: postOp, galatOp: galatOp, unduhBlob: unduhBlob, buatXlsx: buatXlsx,
+        ambilTerbaru: function () { return ambilDariServer().then(function (items) { semua = siapkan(items); simpanLokal(items); }); },
+        get namaAdmin() { return namaAdmin; }, get opData() { return opData; }, get opTampil() { return opTampil; }, set opTampil(v) { opTampil = v; }, set opKonteks(v) { opKonteks = v; }
+      });
+      opGambarSesi = opBaru.sesi; opGambarRak = opBaru.rak;
+    }
     beranda();
   } catch (galatBaru) { if (window.console) { console.error(galatBaru); } location.replace(location.pathname + '?tampilan=lama'); return; }
   } else if (window.CBR) { CBR.tombolBaru(); }
